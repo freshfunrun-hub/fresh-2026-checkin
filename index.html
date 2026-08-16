@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html>
+<head>
+
+  <meta charset="UTF-8">
+
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  >
+
+  <title>FRESH 2026 Check-In</title>
+
+  <script
+    src="https://unpkg.com/html5-qrcode"
+    type="text/javascript">
+  </script>
+
+  <style>
+
+    body {
+      font-family: Arial, sans-serif;
+      background: #f5f5f5;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .container {
+      max-width: 500px;
+      margin: auto;
+      background: white;
+      padding: 25px;
+      border-radius: 15px;
+      box-shadow: 0 3px 15px rgba(0,0,0,0.1);
+    }
+
+    h1 {
+      margin-bottom: 5px;
+    }
+
+    .subtitle {
+      color: #666;
+      margin-bottom: 25px;
+    }
+
+    #reader {
+      width: 100%;
+      margin-bottom: 15px;
+    }
+
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 14px;
+      font-size: 16px;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      margin-bottom: 12px;
+    }
+
+    button {
+      width: 100%;
+      padding: 14px;
+      font-size: 16px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      background: #333;
+      color: white;
+      margin-bottom: 10px;
+    }
+
+    button:hover {
+      opacity: 0.9;
+    }
+
+    #result {
+      margin-top: 20px;
+      text-align: left;
+    }
+
+    .success {
+      background: #e8f5e9;
+      border: 1px solid #81c784;
+      padding: 18px;
+      border-radius: 10px;
+    }
+
+    .error {
+      background: #ffebee;
+      border: 1px solid #e57373;
+      padding: 18px;
+      border-radius: 10px;
+    }
+
+    .warning {
+      background: #fff8e1;
+      border: 1px solid #ffb74d;
+      padding: 18px;
+      border-radius: 10px;
+    }
+
+    .label {
+      font-size: 13px;
+      color: #666;
+      margin-top: 10px;
+    }
+
+    .value {
+      font-size: 18px;
+      font-weight: bold;
+    }
+
+  </style>
+
+</head>
+
+
+<body>
+
+  <div class="container">
+
+    <h1>FRESH 2026</h1>
+
+    <div class="subtitle">
+      Check-In
+    </div>
+
+    <div id="reader"></div>
+
+    <button onclick="startScanner()">
+      📷 SCAN QR CODE
+    </button>
+
+    <input
+      type="text"
+      id="qrToken"
+      placeholder="QR Token"
+    >
+
+    <button onclick="checkParticipant()">
+      CHECK PARTICIPANT
+    </button>
+
+    <div id="result"></div>
+
+  </div>
+
+
+<script>
+
+const API_URL =
+"https://script.google.com/macros/s/AKfycbwQGYWqgOVEeA8enhMDD-o_66mIgwUJ6PQdIsVFGUDS6wjSpvBLbVxgZuQcVVr7srWJaw/exec";
+
+
+let html5QrCode = null;
+let currentQRToken = null;
+
+
+// ==================================================
+// SCANNER
+// ==================================================
+
+function startScanner() {
+
+  if (html5QrCode) {
+    return;
+  }
+
+  html5QrCode = new Html5Qrcode("reader");
+
+  const config = {
+
+    fps: 10,
+
+    qrbox: {
+      width: 250,
+      height: 250
+    }
+
+  };
+
+
+  html5QrCode.start(
+
+    {
+      facingMode: "environment"
+    },
+
+    config,
+
+
+    function(decodedText) {
+
+      document.getElementById("qrToken").value =
+        decodedText;
+
+      currentQRToken = decodedText;
+
+
+      html5QrCode.stop().then(function() {
+
+        html5QrCode.clear();
+
+        html5QrCode = null;
+
+        checkParticipant();
+
+      });
+
+    },
+
+
+    function(errorMessage) {
+
+      // Scanner sedang mencari QR.
+      // Error sementara tidak perlu ditampilkan.
+
+    }
+
+  ).catch(function(error) {
+
+    document.getElementById("result").innerHTML = `
+
+      <div class="error">
+
+        <h2>❌ CAMERA ERROR</h2>
+
+        <p>
+          Camera could not be accessed.
+        </p>
+
+        <p>
+          Please allow camera permission
+          and try again.
+        </p>
+
+      </div>
+
+    `;
+
+  });
+
+}
+
+
+// ==================================================
+// VALIDATE PARTICIPANT
+// ==================================================
+
+async function checkParticipant() {
+
+  const token =
+    document.getElementById("qrToken")
+    .value
+    .trim();
+
+
+  if (!token) {
+
+    alert("Please scan a QR code first.");
+
+    return;
+
+  }
+
+
+  currentQRToken = token;
+
+
+  document.getElementById("result").innerHTML =
+
+    "<p>Checking participant...</p>";
+
+
+  try {
+
+    const response = await fetch(API_URL, {
+
+      method: "POST",
+
+      body: JSON.stringify({
+
+        action: "validate",
+
+        token: token
+
+      })
+
+    });
+
+
+    const result =
+      await response.json();
+
+
+    showResult(result);
+
+
+  } catch (error) {
+
+    showError(error);
+
+  }
+
+}
+
+
+// ==================================================
+// SHOW VALIDATION RESULT
+// ==================================================
+
+function showResult(result) {
+
+  const resultDiv =
+    document.getElementById("result");
+
+
+  if (result.status === "VALID") {
+
+    resultDiv.innerHTML = `
+
+      <div class="success">
+
+        <h2>✅ VALID PARTICIPANT</h2>
+
+        <div class="label">
+          Full Name
+        </div>
+
+        <div class="value">
+          ${result.fullName}
+        </div>
+
+
+        <div class="label">
+          Runner Number
+        </div>
+
+        <div class="value">
+          ${result.runnerNumber}
+        </div>
+
+
+        <div class="label">
+          Registration Reference
+        </div>
+
+        <div class="value">
+          ${result.registrationReference}
+        </div>
+
+
+        <p>
+          Payment verified successfully.
+        </p>
+
+
+        <button
+          onclick="confirmCheckIn()"
+          style="
+            background:#2e7d32;
+            margin-top:15px;
+          "
+        >
+          ✓ CHECK-IN PARTICIPANT
+        </button>
+
+      </div>
+
+    `;
+
+    return;
+
+  }
+
+
+  if (result.status === "ALREADY_CHECKED_IN") {
+
+    resultDiv.innerHTML = `
+
+      <div class="warning">
+
+        <h2>⚠️ ALREADY CHECKED IN</h2>
+
+        <div class="label">
+          Full Name
+        </div>
+
+        <div class="value">
+          ${result.fullName}
+        </div>
+
+
+        <div class="label">
+          Runner Number
+        </div>
+
+        <div class="value">
+          ${result.runnerNumber}
+        </div>
+
+
+        <p>
+          This participant has already checked in.
+        </p>
+
+      </div>
+
+    `;
+
+    return;
+
+  }
+
+
+  resultDiv.innerHTML = `
+
+    <div class="error">
+
+      <h2>❌ INVALID</h2>
+
+      <p>
+        ${result.message}
+      </p>
+
+    </div>
+
+  `;
+
+}
+
+
+// ==================================================
+// CONFIRM CHECK-IN
+// ==================================================
+
+async function confirmCheckIn() {
+
+  const token = currentQRToken;
+
+
+  if (!token) {
+
+    alert("QR Token tidak ditemukan.");
+
+    return;
+
+  }
+
+
+  const confirmation = confirm(
+
+    "Are you sure you want to check in this participant?"
+
+  );
+
+
+  if (!confirmation) {
+    return;
+  }
+
+
+  document.getElementById("result").innerHTML =
+
+    "<p>Processing check-in...</p>";
+
+
+  try {
+
+    const response = await fetch(API_URL, {
+
+      method: "POST",
+
+      body: JSON.stringify({
+
+        action: "checkin",
+
+        token: token
+
+      })
+
+    });
+
+
+    const result =
+      await response.json();
+
+
+    showCheckInResult(result);
+
+
+  } catch (error) {
+
+    showError(error);
+
+  }
+
+}
+
+
+// ==================================================
+// SHOW CHECK-IN RESULT
+// ==================================================
+
+function showCheckInResult(result) {
+
+  const resultDiv =
+    document.getElementById("result");
+
+
+  if (result.status === "CHECKED_IN") {
+
+    resultDiv.innerHTML = `
+
+      <div class="success">
+
+        <h2>✅ CHECK-IN SUCCESSFUL</h2>
+
+
+        <div class="label">
+          Full Name
+        </div>
+
+        <div class="value">
+          ${result.fullName}
+        </div>
+
+
+        <div class="label">
+          Runner Number
+        </div>
+
+        <div class="value">
+          ${result.runnerNumber}
+        </div>
+
+
+        <div class="label">
+          Registration Reference
+        </div>
+
+        <div class="value">
+          ${result.registrationReference}
+        </div>
+
+
+        <div class="label">
+          Check-In Time
+        </div>
+
+        <div class="value">
+          ${result.checkInTime}
+        </div>
+
+
+        <p>
+          Participant has been successfully checked in.
+        </p>
+
+      </div>
+
+    `;
+
+
+    document.getElementById("qrToken").value = "";
+
+    currentQRToken = null;
+
+    return;
+
+  }
+
+
+  if (result.status === "ALREADY_CHECKED_IN") {
+
+    resultDiv.innerHTML = `
+
+      <div class="warning">
+
+        <h2>⚠️ ALREADY CHECKED IN</h2>
+
+
+        <div class="label">
+          Full Name
+        </div>
+
+        <div class="value">
+          ${result.fullName}
+        </div>
+
+
+        <div class="label">
+          Runner Number
+        </div>
+
+        <div class="value">
+          ${result.runnerNumber}
+        </div>
+
+
+        <p>
+          This participant has already checked in.
+        </p>
+
+      </div>
+
+    `;
+
+    return;
+
+  }
+
+
+  resultDiv.innerHTML = `
+
+    <div class="error">
+
+      <h2>❌ CHECK-IN REJECTED</h2>
+
+      <p>
+        ${result.message}
+      </p>
+
+    </div>
+
+  `;
+
+}
+
+
+// ==================================================
+// SYSTEM ERROR
+// ==================================================
+
+function showError(error) {
+
+  document.getElementById("result").innerHTML = `
+
+    <div class="error">
+
+      <h2>❌ SYSTEM ERROR</h2>
+
+      <p>
+        ${error.message || error}
+      </p>
+
+    </div>
+
+  `;
+
+}
+
+</script>
+
+</body>
+</html>
