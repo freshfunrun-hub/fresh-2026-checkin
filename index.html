@@ -46,7 +46,7 @@
 
     #reader {
       width: 100%;
-      margin-bottom: 15px;
+      margin-top: 15px;
     }
 
     input {
@@ -68,7 +68,7 @@
       cursor: pointer;
       background: #333;
       color: white;
-      margin-bottom: 10px;
+      margin-top: 10px;
     }
 
     button:hover {
@@ -110,6 +110,12 @@
     .value {
       font-size: 18px;
       font-weight: bold;
+      word-break: break-word;
+    }
+
+    .loading {
+      padding: 15px;
+      text-align: center;
     }
 
   </style>
@@ -127,11 +133,14 @@
       Check-In
     </div>
 
+
     <div id="reader"></div>
+
 
     <button onclick="startScanner()">
       📷 SCAN QR CODE
     </button>
+
 
     <input
       type="text"
@@ -139,9 +148,11 @@
       placeholder="QR Token"
     >
 
+
     <button onclick="checkParticipant()">
       CHECK PARTICIPANT
     </button>
+
 
     <div id="result"></div>
 
@@ -150,16 +161,111 @@
 
 <script>
 
+
+// ==================================================
+// APPS SCRIPT BACKEND
+// ==================================================
+
 const API_URL =
 "https://script.google.com/macros/s/AKfycbwQGYWqgOVEeA8enhMDD-o_66mIgwUJ6PQdIsVFGUDS6wjSpvBLbVxgZuQcVVr7srWJaw/exec";
 
 
+// ==================================================
+// GLOBAL VARIABLES
+// ==================================================
+
 let html5QrCode = null;
+
 let currentQRToken = null;
+
+let jsonpCounter = 0;
 
 
 // ==================================================
-// SCANNER
+// JSONP REQUEST
+// ==================================================
+
+function callBackend(action, token, callback) {
+
+  const callbackName =
+    "freshCallback_" + Date.now() + "_" + jsonpCounter++;
+
+  const script =
+    document.createElement("script");
+
+
+  const timeout =
+    setTimeout(function() {
+
+      cleanup();
+
+      showError({
+        message:
+        "The server took too long to respond."
+      });
+
+    }, 15000);
+
+
+  function cleanup() {
+
+    clearTimeout(timeout);
+
+    if (script.parentNode) {
+      script.parentNode.removeChild(script);
+    }
+
+    try {
+      delete window[callbackName];
+    } catch (e) {
+      window[callbackName] = undefined;
+    }
+
+  }
+
+
+  window[callbackName] = function(result) {
+
+    cleanup();
+
+    callback(result);
+
+  };
+
+
+  script.onerror = function() {
+
+    cleanup();
+
+    showError({
+      message:
+      "Unable to connect to the check-in server."
+    });
+
+  };
+
+
+  const url =
+    API_URL +
+    "?action=" +
+    encodeURIComponent(action) +
+    "&token=" +
+    encodeURIComponent(token) +
+    "&callback=" +
+    encodeURIComponent(callbackName) +
+    "&_=" +
+    Date.now();
+
+
+  script.src = url;
+
+  document.body.appendChild(script);
+
+}
+
+
+// ==================================================
+// START QR SCANNER
 // ==================================================
 
 function startScanner() {
@@ -168,7 +274,10 @@ function startScanner() {
     return;
   }
 
-  html5QrCode = new Html5Qrcode("reader");
+
+  html5QrCode =
+    new Html5Qrcode("reader");
+
 
   const config = {
 
@@ -196,12 +305,20 @@ function startScanner() {
       document.getElementById("qrToken").value =
         decodedText;
 
-      currentQRToken = decodedText;
+
+      currentQRToken =
+        decodedText;
 
 
       html5QrCode.stop().then(function() {
 
         html5QrCode.clear();
+
+        html5QrCode = null;
+
+        checkParticipant();
+
+      }).catch(function() {
 
         html5QrCode = null;
 
@@ -215,11 +332,14 @@ function startScanner() {
     function(errorMessage) {
 
       // Scanner sedang mencari QR.
-      // Error sementara tidak perlu ditampilkan.
+      // Error sementara tidak ditampilkan.
 
     }
 
   ).catch(function(error) {
+
+    html5QrCode = null;
+
 
     document.getElementById("result").innerHTML = `
 
@@ -249,12 +369,13 @@ function startScanner() {
 // VALIDATE PARTICIPANT
 // ==================================================
 
-async function checkParticipant() {
+function checkParticipant() {
 
   const token =
-    document.getElementById("qrToken")
-    .value
-    .trim();
+    document
+      .getElementById("qrToken")
+      .value
+      .trim();
 
 
   if (!token) {
@@ -266,49 +387,30 @@ async function checkParticipant() {
   }
 
 
-  currentQRToken = token;
+  currentQRToken =
+    token;
 
 
-  document.getElementById("result").innerHTML =
+  document.getElementById("result").innerHTML = `
 
-    "<p>Checking participant...</p>";
+    <div class="loading">
+      <p>Checking participant...</p>
+    </div>
 
-
-  try {
-
-    const response = await fetch(API_URL, {
-
-      method: "POST",
-
-      body: JSON.stringify({
-
-        action: "validate",
-
-        token: token
-
-      })
-
-    });
+  `;
 
 
-    const result =
-      await response.json();
-
-
-    showResult(result);
-
-
-  } catch (error) {
-
-    showError(error);
-
-  }
+  callBackend(
+    "validate",
+    token,
+    showResult
+  );
 
 }
 
 
 // ==================================================
-// SHOW VALIDATION RESULT
+// VALIDATION RESULT
 // ==================================================
 
 function showResult(result) {
@@ -316,6 +418,10 @@ function showResult(result) {
   const resultDiv =
     document.getElementById("result");
 
+
+  // ----------------------------------------------
+  // VALID PARTICIPANT
+  // ----------------------------------------------
 
   if (result.status === "VALID") {
 
@@ -325,12 +431,13 @@ function showResult(result) {
 
         <h2>✅ VALID PARTICIPANT</h2>
 
+
         <div class="label">
           Full Name
         </div>
 
         <div class="value">
-          ${result.fullName}
+          ${escapeHtml(result.fullName)}
         </div>
 
 
@@ -339,7 +446,7 @@ function showResult(result) {
         </div>
 
         <div class="value">
-          ${result.runnerNumber}
+          ${escapeHtml(result.runnerNumber)}
         </div>
 
 
@@ -348,7 +455,7 @@ function showResult(result) {
         </div>
 
         <div class="value">
-          ${result.registrationReference}
+          ${escapeHtml(result.registrationReference)}
         </div>
 
 
@@ -359,10 +466,7 @@ function showResult(result) {
 
         <button
           onclick="confirmCheckIn()"
-          style="
-            background:#2e7d32;
-            margin-top:15px;
-          "
+          style="background:#2e7d32;"
         >
           ✓ CHECK-IN PARTICIPANT
         </button>
@@ -376,6 +480,10 @@ function showResult(result) {
   }
 
 
+  // ----------------------------------------------
+  // ALREADY CHECKED IN
+  // ----------------------------------------------
+
   if (result.status === "ALREADY_CHECKED_IN") {
 
     resultDiv.innerHTML = `
@@ -384,12 +492,13 @@ function showResult(result) {
 
         <h2>⚠️ ALREADY CHECKED IN</h2>
 
+
         <div class="label">
           Full Name
         </div>
 
         <div class="value">
-          ${result.fullName}
+          ${escapeHtml(result.fullName)}
         </div>
 
 
@@ -398,7 +507,16 @@ function showResult(result) {
         </div>
 
         <div class="value">
-          ${result.runnerNumber}
+          ${escapeHtml(result.runnerNumber)}
+        </div>
+
+
+        <div class="label">
+          Registration Reference
+        </div>
+
+        <div class="value">
+          ${escapeHtml(result.registrationReference)}
         </div>
 
 
@@ -415,6 +533,10 @@ function showResult(result) {
   }
 
 
+  // ----------------------------------------------
+  // INVALID
+  // ----------------------------------------------
+
   resultDiv.innerHTML = `
 
     <div class="error">
@@ -422,7 +544,7 @@ function showResult(result) {
       <h2>❌ INVALID</h2>
 
       <p>
-        ${result.message}
+        ${escapeHtml(result.message || "Invalid QR Token.")}
       </p>
 
     </div>
@@ -436,9 +558,10 @@ function showResult(result) {
 // CONFIRM CHECK-IN
 // ==================================================
 
-async function confirmCheckIn() {
+function confirmCheckIn() {
 
-  const token = currentQRToken;
+  const token =
+    currentQRToken;
 
 
   if (!token) {
@@ -450,11 +573,10 @@ async function confirmCheckIn() {
   }
 
 
-  const confirmation = confirm(
-
-    "Are you sure you want to check in this participant?"
-
-  );
+  const confirmation =
+    confirm(
+      "Are you sure you want to check in this participant?"
+    );
 
 
   if (!confirmation) {
@@ -462,46 +584,26 @@ async function confirmCheckIn() {
   }
 
 
-  document.getElementById("result").innerHTML =
+  document.getElementById("result").innerHTML = `
 
-    "<p>Processing check-in...</p>";
+    <div class="loading">
+      <p>Processing check-in...</p>
+    </div>
 
-
-  try {
-
-    const response = await fetch(API_URL, {
-
-      method: "POST",
-
-      body: JSON.stringify({
-
-        action: "checkin",
-
-        token: token
-
-      })
-
-    });
+  `;
 
 
-    const result =
-      await response.json();
-
-
-    showCheckInResult(result);
-
-
-  } catch (error) {
-
-    showError(error);
-
-  }
+  callBackend(
+    "checkin",
+    token,
+    showCheckInResult
+  );
 
 }
 
 
 // ==================================================
-// SHOW CHECK-IN RESULT
+// CHECK-IN RESULT
 // ==================================================
 
 function showCheckInResult(result) {
@@ -509,6 +611,10 @@ function showCheckInResult(result) {
   const resultDiv =
     document.getElementById("result");
 
+
+  // ----------------------------------------------
+  // SUCCESS
+  // ----------------------------------------------
 
   if (result.status === "CHECKED_IN") {
 
@@ -524,7 +630,7 @@ function showCheckInResult(result) {
         </div>
 
         <div class="value">
-          ${result.fullName}
+          ${escapeHtml(result.fullName)}
         </div>
 
 
@@ -533,7 +639,7 @@ function showCheckInResult(result) {
         </div>
 
         <div class="value">
-          ${result.runnerNumber}
+          ${escapeHtml(result.runnerNumber)}
         </div>
 
 
@@ -542,7 +648,7 @@ function showCheckInResult(result) {
         </div>
 
         <div class="value">
-          ${result.registrationReference}
+          ${escapeHtml(result.registrationReference)}
         </div>
 
 
@@ -551,7 +657,7 @@ function showCheckInResult(result) {
         </div>
 
         <div class="value">
-          ${result.checkInTime}
+          ${escapeHtml(result.checkInTime)}
         </div>
 
 
@@ -573,6 +679,10 @@ function showCheckInResult(result) {
   }
 
 
+  // ----------------------------------------------
+  // ALREADY CHECKED IN
+  // ----------------------------------------------
+
   if (result.status === "ALREADY_CHECKED_IN") {
 
     resultDiv.innerHTML = `
@@ -587,7 +697,7 @@ function showCheckInResult(result) {
         </div>
 
         <div class="value">
-          ${result.fullName}
+          ${escapeHtml(result.fullName)}
         </div>
 
 
@@ -596,7 +706,16 @@ function showCheckInResult(result) {
         </div>
 
         <div class="value">
-          ${result.runnerNumber}
+          ${escapeHtml(result.runnerNumber)}
+        </div>
+
+
+        <div class="label">
+          Registration Reference
+        </div>
+
+        <div class="value">
+          ${escapeHtml(result.registrationReference)}
         </div>
 
 
@@ -613,6 +732,10 @@ function showCheckInResult(result) {
   }
 
 
+  // ----------------------------------------------
+  // INVALID
+  // ----------------------------------------------
+
   resultDiv.innerHTML = `
 
     <div class="error">
@@ -620,7 +743,7 @@ function showCheckInResult(result) {
       <h2>❌ CHECK-IN REJECTED</h2>
 
       <p>
-        ${result.message}
+        ${escapeHtml(result.message || "Check-in rejected.")}
       </p>
 
     </div>
@@ -643,12 +766,41 @@ function showError(error) {
       <h2>❌ SYSTEM ERROR</h2>
 
       <p>
-        ${error.message || error}
+        ${escapeHtml(
+          error.message ||
+          "An unexpected error occurred."
+        )}
       </p>
 
     </div>
 
   `;
+
+}
+
+
+// ==================================================
+// SECURITY HELPER
+// ==================================================
+
+function escapeHtml(value) {
+
+  if (value === null || value === undefined) {
+    return "";
+  }
+
+
+  return String(value)
+
+    .replace(/&/g, "&amp;")
+
+    .replace(/</g, "&lt;")
+
+    .replace(/>/g, "&gt;")
+
+    .replace(/"/g, "&quot;")
+
+    .replace(/'/g, "&#039;");
 
 }
 
